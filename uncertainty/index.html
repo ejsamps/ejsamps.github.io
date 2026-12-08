@@ -114,21 +114,13 @@
             mu_post = np.linalg.inv(Precision) @ M_TM.T @ y_train
             y_pred = M_test_M @ mu_post
 
-            # --- Your Exact SVD Nullspace logic ---
-            U, S, Vh = np.linalg.svd(M_TM)
-            tol = 1e-10
-            null_mask = np.zeros(d, dtype=bool)
-            if d > len(S):
-                null_mask[len(S):] = True
-            null_mask[:len(S)] = S < tol
-
-            V_n = Vh[null_mask, :].T
-            P_N = V_n @ V_n.T
-
-            # Sigma_A = Data Insufficiency (τ² P_N)
-            Sigma_A = tau_sq * P_N
-            # Sigma_B = Aliasing Remainder
-            Sigma_B = Sigma_post - Sigma_A
+                        # --- GAD decomposition of the posterior covariance ---
+            # Sigma_post = sigma^2 (G + lam I)^{-1} = sigma^2 A~A~^T + tau^2 P~^2
+            G = M_TM.T @ M_TM
+            Hinv = np.linalg.inv(Precision)          # (G + lam I)^{-1}
+            P_tilde = lam * Hinv                     # P~ = lam (G + lam I)^{-1}
+            Sigma_A = tau_sq * P_tilde @ P_tilde     # Data Insufficiency: tau^2 P~^2
+            Sigma_B = sigma_sq * Hinv @ G @ Hinv     # Aliasing: sigma^2 A~A~^T (white-noise model)
 
             var_total = np.diag(M_test_M @ Sigma_post @ M_test_M.T)
             var_epistemic = np.diag(M_test_M @ Sigma_A @ M_test_M.T)
