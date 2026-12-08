@@ -99,7 +99,7 @@
             # 2. Data
             np.random.seed(42)
             t_train = np.sort(np.random.rand(n_train))
-            theta_true = np.random.normal(0, np.sqrt(sigma_sq), total_features)
+            theta_true = np.random.normal(0, 1.5, total_features)
             M_all_train = get_fourier_design_matrix(t_train, total_features)
             y_train = M_all_train @ theta_true
             y_test_true = M_all_test @ theta_true
