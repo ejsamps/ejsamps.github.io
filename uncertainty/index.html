@@ -6,7 +6,7 @@
     <title>Bayesian Covariance Decomposition</title>
     <link rel="stylesheet" href="https://pyscript.net/releases/2023.11.1/core.css" />
     <script type="module" src="https://pyscript.net/releases/2023.11.1/core.js"></script>
-    
+
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; background: #f9f9f9;}
         .card { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); margin-bottom: 20px; border: 1px solid #e5e7eb; }
@@ -29,10 +29,10 @@
     <div class="header">
         <h1>Bayesian Posterior Covariance Decomposition</h1>
         <p>
-            Adjust the sliders to see how uncertainty in our L2 reguatlized regression task shifts from Aliasing Covarince to Data Insufficiency Covariance 
-            as the model features (d) cross the interpolation threshold (n). In the project report below, I derive these two qauntites and connect them to work of Transtrum et al. (2025).
+            Adjust the sliders to see how uncertainty in L2-regularized regression shifts from Aliasing Covariance to Data Insufficiency Covariance
+            as the number of model features (d) crosses the interpolation threshold (n). In the project report below, I derive these two quantities and connect them to the Generalized Aliasing Decomposition of Transtrum et al. (2024).
         </p>
-        <a href="../files/your_report.pdf" class="pdf-btn" target="_blank"> Project Report</a>
+        <a href="../files/your_report.pdf" class="pdf-btn" target="_blank">Project Report</a>
     </div>
 
     <div class="card">
@@ -54,7 +54,7 @@
                 <input type="range" id="tau-slider" min="0.5" max="10.0" value="4.0" step="0.5">
             </div>
         </div>
-        
+
         <div id="plot-container">
             <div id="loading">Initial loading of Python environment...</div>
         </div>
@@ -74,13 +74,14 @@
         t_test = np.linspace(0, 1, 200)
 
         def get_fourier_design_matrix(t, d_features):
+            """Columns: 1, cos(2*pi*t), sin(2*pi*t), cos(4*pi*t), sin(4*pi*t), ..."""
             M = np.ones((len(t), d_features))
             for j in range(1, d_features):
                 freq = (j + 1) // 2
                 if j % 2 == 1: M[:, j] = np.cos(2 * np.pi * freq * t)
                 else: M[:, j] = np.sin(2 * np.pi * freq * t)
             return M
-        
+
         M_all_test = get_fourier_design_matrix(t_test, total_features)
 
         def update_plot(event=None):
@@ -96,7 +97,7 @@
             document.getElementById('sig-val').innerText = str(sigma_sq)
             document.getElementById('tau-val').innerText = str(tau_sq)
 
-            # 2. Data
+            # 2. Data: random training points, fixed true function (25 Fourier features)
             np.random.seed(42)
             t_train = np.sort(np.random.rand(n_train))
             theta_true = np.random.normal(0, 1.5, total_features)
@@ -104,7 +105,7 @@
             y_train = M_all_train @ theta_true
             y_test_true = M_all_test @ theta_true
 
-            # 3. Calculations (EXACT SVD LOGIC FROM YOUR CODE)
+            # 3. Posterior using the first d features
             M_TM = M_all_train[:, :d]
             M_test_M = M_all_test[:, :d]
 
@@ -114,7 +115,8 @@
             mu_post = np.linalg.inv(Precision) @ M_TM.T @ y_train
             y_pred = M_test_M @ mu_post
 
-                        # --- Range / null-space split ---
+            # --- Range / null-space split ---
+            # Sigma_post = sigma^2 V_r (Lambda_r + lam I)^{-1} V_r^T  +  tau^2 P_N
             U, S, Vh = np.linalg.svd(M_TM)
             tol = 1e-10
             null_mask = np.zeros(d, dtype=bool)
@@ -125,18 +127,23 @@
             V_n = Vh[null_mask, :].T
             P_N = V_n @ V_n.T
 
-            # Sigma_A = Data Insufficiency (τ² P_N)
+            # Sigma_A = Data Insufficiency (tau^2 P_N)
             Sigma_A = tau_sq * P_N
             # Sigma_B = Aliasing (range-space covariance)
             Sigma_B = Sigma_post - Sigma_A
 
-        
+            # Pointwise variances in function space and 95% credible half-widths
+            var_total = np.diag(M_test_M @ Sigma_post @ M_test_M.T)
+            var_epistemic = np.diag(M_test_M @ Sigma_A @ M_test_M.T)
+            var_aleatoric = np.diag(M_test_M @ Sigma_B @ M_test_M.T)
+            cis = [1.96 * np.sqrt(np.maximum(v, 0)) for v in [var_total, var_epistemic, var_aleatoric]]
+
             # 4. Plot
             plt.close('all') # Fix for "More than 20 figures" error
             fig, axes = plt.subplots(1, 3, figsize=(15, 5), sharey=True)
-            titles = ['Total Credible Interval', 
-                      'Data Insufficiency (τ² P_N)', 
-                      'Aliasing (σ² AAᵀ)']
+            titles = ['Total Credible Interval',
+                      'Data Insufficiency (τ² P_N)',
+                      'Aliasing (range covariance)']
             colors = ['#2ca02c', '#1f77b4', '#d62728']
 
             for i in range(3):
